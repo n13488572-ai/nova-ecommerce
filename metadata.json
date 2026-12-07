@@ -1,0 +1,8 @@
+{
+  "name": "NOVA",
+  "description": "Minimalist luxury fashion retail platform for architectural clothing, footwear, bags, and accessories.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
