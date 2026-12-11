@@ -9,6 +9,8 @@ import {
   ForgotPasswordPage,
   LoginPage,
   RegisterPage,
+  ResetPasswordPage,
+  VerifyEmailPage,
 } from './pages/AuthPages';
 import { CartPage } from './pages/CartPage';
 import { CheckoutPage } from './pages/CheckoutPage';
@@ -33,6 +35,8 @@ function RouterView() {
   if (path === '/login') return <LoginPage />;
   if (path === '/register') return <RegisterPage />;
   if (path === '/forgot-password') return <ForgotPasswordPage />;
+  if (path === '/reset-password') return <ResetPasswordPage />;
+  if (path === '/verify-email') return <VerifyEmailPage />;
   if (path === '/account') return <AccountPage />;
   if (path === '/wishlist') return <WishlistPage />;
   if (path === '/admin') return <AdminDashboardPage />;
@@ -42,7 +46,7 @@ function RouterView() {
 export default function App() {
   return (
     <StoreProvider>
-      <div className="min-h-screen flex flex-col bg-white text-[#111111]">
+      <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-[#141311]">
         <Navbar />
         <div className="flex-1">
           <RouterView />

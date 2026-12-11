@@ -1,6 +1,6 @@
 import os
 from flask import Flask, Response, jsonify, make_response, request, send_from_directory
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from .extensions import db, migrate
@@ -29,6 +29,25 @@ def _ensure_sqlite_directory(db_uri: str) -> None:
             os.makedirs(parent, exist_ok=True)
 
 
+def _ensure_additive_auth_columns(inspector) -> None:
+    user_cols = {col["name"] for col in inspector.get_columns("users")}
+    session_cols = {col["name"] for col in inspector.get_columns("sessions")}
+    if "email_verified" not in user_cols:
+        db.session.execute(
+            text("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+        )
+        db.session.execute(
+            text("UPDATE users SET email_verified = 1 WHERE email_verified = 0")
+        )
+    if "email_verified_at" not in user_cols:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN email_verified_at TIMESTAMP"))
+    if "remember_me" not in session_cols:
+        db.session.execute(
+            text("ALTER TABLE sessions ADD COLUMN remember_me INTEGER NOT NULL DEFAULT 0")
+        )
+    db.session.commit()
+
+
 def _initialize_database_if_needed(app: Flask) -> None:
     if app.config.get("TESTING") or not app.config.get("AUTO_INIT_DB", True):
         return
@@ -36,8 +55,18 @@ def _initialize_database_if_needed(app: Flask) -> None:
         try:
             inspector = inspect(db.engine)
             existing_tables = set(inspector.get_table_names())
-            if not {"users", "categories", "products"}.issubset(existing_tables):
+            required_tables = {
+                "users",
+                "sessions",
+                "categories",
+                "products",
+                "email_verification_tokens",
+                "auth_rate_limits",
+            }
+            if not required_tables.issubset(existing_tables):
                 db.create_all()
+                inspector = inspect(db.engine)
+            _ensure_additive_auth_columns(inspector)
             seed_flask_database()
         except (IntegrityError, OperationalError):
             # Safe fallback when multiple Gunicorn workers initialize concurrently

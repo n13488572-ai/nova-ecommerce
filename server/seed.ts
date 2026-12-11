@@ -390,8 +390,8 @@ export function seedDatabase(db: DatabaseSync): void {
     const sampleCustomerId = Number(
       db
         .prepare(
-          `INSERT INTO users (email, password_hash, full_name, phone, role, is_active, is_sample_data)
-           VALUES (?, ?, ?, ?, 'customer', 1, 1)`,
+          `INSERT INTO users (email, password_hash, full_name, phone, role, is_active, email_verified, email_verified_at, is_sample_data)
+           VALUES (?, ?, ?, ?, 'customer', 1, 1, datetime('now'), 1)`,
         )
         .run(
           'claire.dubois@example.com',
@@ -560,12 +560,12 @@ export function ensureEnvAdmin(db: DatabaseSync): void {
   const hashed = hashPassword(adminPasscode);
   if (existing) {
     db.prepare(
-      `UPDATE users SET password_hash = ?, role = 'admin', is_active = 1, updated_at = datetime('now') WHERE id = ?`,
+      `UPDATE users SET password_hash = ?, role = 'admin', is_active = 1, email_verified = 1, email_verified_at = COALESCE(email_verified_at, datetime('now')), updated_at = datetime('now') WHERE id = ?`,
     ).run(hashed, existing.id);
   } else {
     db.prepare(
-      `INSERT INTO users (email, password_hash, full_name, phone, role, is_active, is_sample_data)
-       VALUES (?, ?, 'NOVA Administrator', '', 'admin', 1, 0)`,
+      `INSERT INTO users (email, password_hash, full_name, phone, role, is_active, email_verified, email_verified_at, is_sample_data)
+       VALUES (?, ?, 'NOVA Administrator', '', 'admin', 1, 1, datetime('now'), 0)`,
     ).run(adminEmail, hashed);
   }
 }

@@ -1,7 +1,12 @@
 let currentCsrfToken: string | null = null;
+let unauthorizedHandler: ((path: string) => void) | null = null;
 
 export function setCsrfToken(token: string | null) {
   currentCsrfToken = token;
+}
+
+export function setUnauthorizedHandler(handler: ((path: string) => void) | null) {
+  unauthorizedHandler = handler;
 }
 
 export class ApiError extends Error {
@@ -49,6 +54,15 @@ export async function apiRequest<T>(
   }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      unauthorizedHandler &&
+      !path.startsWith('/api/auth/login') &&
+      !path.startsWith('/api/auth/me') &&
+      !path.startsWith('/api/auth/change-password')
+    ) {
+      unauthorizedHandler(path);
+    }
     const msg =
       typeof parsed.error === 'string'
         ? parsed.error

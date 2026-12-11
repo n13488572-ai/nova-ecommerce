@@ -1,7 +1,8 @@
-import { CheckCircle2, ShieldAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiRequest } from '../api';
 import { NovaSelect } from '../components/NovaSelect';
+import { Alert, Button, EmptyState, TextField } from '../components/ui';
 import { useStore } from '../context/StoreContext';
 import {
   type Address,
@@ -11,6 +12,11 @@ import {
   type OrderPayment,
   formatPrice,
 } from '../types';
+import {
+  validateEmail,
+  validateFullName,
+  validateShippingAddress,
+} from '../utils/validation';
 
 export function CheckoutPage() {
   const { user, cart, refreshCart, navigate, notify } = useStore();
@@ -41,7 +47,9 @@ export function CheckoutPage() {
     'approved' | 'declined' | 'pending'
   >('approved');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [checkoutError, setCheckoutError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [confirmedOrder, setConfirmedOrder] = useState<{
     order: Order;
@@ -65,6 +73,7 @@ export function CheckoutPage() {
           const def =
             res.addresses.find((a) => a.is_default === 1) || res.addresses[0];
           if (def && !line1) {
+            setSelectedAddressId(String(def.id));
             setRecipientName(def.recipient_name);
             setLine1(def.line1);
             setLine2(def.line2);
@@ -95,9 +104,11 @@ export function CheckoutPage() {
       } else if (code.trim() && res.coupon) {
         setAppliedCouponCode(res.coupon.code);
         notify(`Promotion ${res.coupon.code} applied.`, 'success');
+      } else if (!code.trim()) {
+        setAppliedCouponCode('');
       }
     } catch {
-      // Ignore transient error
+      // Ignore transient preview failure
     }
   };
 
@@ -111,9 +122,45 @@ export function CheckoutPage() {
     await recalculatePreview(couponInput, shippingMethod);
   };
 
+  const handleRemoveCoupon = async () => {
+    setCouponInput('');
+    setAppliedCouponCode('');
+    await recalculatePreview('', shippingMethod);
+    notify('Promotion code removed.', 'info');
+  };
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setCheckoutError('');
+
+    const nextErrors: Record<string, string> = {};
+    const nameErr = validateFullName(customerName);
+    if (nameErr) nextErrors.customerName = nameErr;
+    const emailErr = validateEmail(customerEmail);
+    if (emailErr) nextErrors.customerEmail = emailErr;
+
+    const addrErrors = validateShippingAddress({
+      recipientName,
+      line1,
+      line2,
+      city,
+      state: stateRegion,
+      postalCode,
+      country,
+      phone,
+    });
+    for (const [k, v] of Object.entries(addrErrors)) {
+      if (v) nextErrors[k] = v;
+    }
+
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setCheckoutError('Please complete all required contact and shipping fields.');
+      return;
+    }
+
+    submittingRef.current = true;
     setSubmitting(true);
 
     try {
@@ -124,17 +171,17 @@ export function CheckoutPage() {
       }>('/api/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          customerName,
-          customerEmail,
+          customerName: customerName.trim(),
+          customerEmail: customerEmail.trim(),
           shippingAddress: {
-            recipientName,
-            line1,
-            line2,
-            city,
-            state: stateRegion,
-            postalCode,
-            country,
-            phone,
+            recipientName: recipientName.trim(),
+            line1: line1.trim(),
+            line2: line2.trim(),
+            city: city.trim(),
+            state: stateRegion.trim(),
+            postalCode: postalCode.trim(),
+            country: country.trim(),
+            phone: phone.trim(),
           },
           shippingMethod,
           couponCode: appliedCouponCode || undefined,
@@ -150,6 +197,7 @@ export function CheckoutPage() {
       setCheckoutError(msg);
       notify(msg, 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -157,21 +205,21 @@ export function CheckoutPage() {
   if (confirmedOrder) {
     const { order, items, payment } = confirmedOrder;
     return (
-      <main className="max-w-3xl mx-auto px-6 py-16">
-        <div className="border border-zinc-200 bg-white p-8 sm:p-10 space-y-8">
-          <div className="flex items-start gap-4 pb-6 border-b border-zinc-200">
-            <CheckCircle2 className="w-7 h-7 text-[#111111] shrink-0 mt-0.5" />
+      <main className="max-w-3xl mx-auto px-5 sm:px-8 py-16">
+        <div className="rounded-3xl border border-[#E5E0D8] bg-white p-8 sm:p-10 space-y-8 shadow-xs">
+          <div className="flex items-start gap-4 pb-6 border-b border-[#E5E0D8]">
+            <CheckCircle2 className="w-7 h-7 text-[#141311] shrink-0 mt-0.5" />
             <div>
-              <p className="text-xs uppercase tracking-widest text-zinc-500">
+              <p className="text-xs uppercase tracking-[0.18em] text-[#6E6961]">
                 Order {order.order_number} ·{' '}
                 {order.payment_status === 'paid'
                   ? 'Paid (Test Mode)'
                   : 'Pending Verification (Test Mode)'}
               </p>
-              <h1 className="mt-1 font-display text-3xl sm:text-4xl font-medium text-[#111111]">
+              <h1 className="mt-1.5 font-display text-3xl sm:text-4xl font-medium text-[#141311]">
                 Thank you, {order.customer_name}
               </h1>
-              <p className="mt-2 text-sm text-zinc-600">
+              <p className="mt-2 text-sm text-[#5C574F]">
                 {payment.status_message}
               </p>
             </div>
@@ -179,30 +227,30 @@ export function CheckoutPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
             <div>
-              <span className="text-zinc-500 block">Transaction Reference</span>
-              <span className="mt-1 font-mono text-[#111111] block">
+              <span className="text-[#6E6961] block">Transaction Reference</span>
+              <span className="mt-1 font-mono text-[#141311] block">
                 {payment.transaction_ref}
               </span>
             </div>
             <div>
-              <span className="text-zinc-500 block">Order Status</span>
-              <span className="mt-1 font-medium uppercase text-[#111111] block">
+              <span className="text-[#6E6961] block">Order Status</span>
+              <span className="mt-1 font-medium uppercase text-[#141311] block">
                 {order.status} · {order.shipping_method} shipping
               </span>
             </div>
           </div>
 
-          <div className="border-t border-b border-zinc-200 divide-y divide-zinc-200">
+          <div className="border-t border-b border-[#E5E0D8] divide-y divide-[#E5E0D8]">
             {items.map((item) => (
               <div
                 key={item.id}
                 className="py-4 flex items-center justify-between gap-4 text-sm"
               >
                 <div>
-                  <p className="font-medium text-[#111111]">
+                  <p className="font-medium text-[#141311]">
                     {item.product_name_snapshot}
                   </p>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs text-[#6E6961]">
                     {item.color_snapshot} · Size {item.size_snapshot} · Qty{' '}
                     {item.quantity} ·{' '}
                     <span className="font-mono">{item.sku_snapshot}</span>
@@ -216,19 +264,19 @@ export function CheckoutPage() {
           </div>
 
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between text-zinc-600">
+            <div className="flex justify-between text-[#5C574F]">
               <span>Subtotal</span>
               <span className="tabular-nums">{formatPrice(order.subtotal_cents)}</span>
             </div>
             {order.discount_cents > 0 && (
-              <div className="flex justify-between text-[#111111]">
+              <div className="flex justify-between text-[#141311]">
                 <span>Promotion ({order.coupon_code})</span>
                 <span className="tabular-nums">
                   −{formatPrice(order.discount_cents)}
                 </span>
               </div>
             )}
-            <div className="flex justify-between text-zinc-600">
+            <div className="flex justify-between text-[#5C574F]">
               <span>Shipping</span>
               <span className="tabular-nums">
                 {order.shipping_cents === 0
@@ -236,33 +284,25 @@ export function CheckoutPage() {
                   : formatPrice(order.shipping_cents)}
               </span>
             </div>
-            <div className="flex justify-between text-zinc-600">
+            <div className="flex justify-between text-[#5C574F]">
               <span>Tax</span>
               <span className="tabular-nums">{formatPrice(order.tax_cents)}</span>
             </div>
-            <div className="pt-3 border-t border-zinc-200 flex justify-between text-base font-semibold">
+            <div className="pt-3 border-t border-[#E5E0D8] flex justify-between text-base font-semibold">
               <span>Total</span>
               <span className="tabular-nums">{formatPrice(order.total_cents)}</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-4 pt-2">
+          <div className="flex flex-wrap gap-3 pt-2">
             {user && (
-              <button
-                type="button"
-                onClick={() => navigate('/account')}
-                className="px-6 py-3 bg-[#111111] text-white text-sm font-medium hover:bg-zinc-800"
-              >
+              <Button variant="primary" size="md" onClick={() => navigate('/account')}>
                 View Order History
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              onClick={() => navigate('/shop')}
-              className="px-6 py-3 border border-[#111111] text-[#111111] text-sm font-medium hover:bg-zinc-50"
-            >
+            <Button variant="secondary" size="md" onClick={() => navigate('/shop')}>
               Continue Shopping
-            </button>
+            </Button>
           </div>
         </div>
       </main>
@@ -271,90 +311,73 @@ export function CheckoutPage() {
 
   if (cart.items.length === 0) {
     return (
-      <main className="max-w-[1320px] mx-auto px-6 py-20 text-center">
-        <h1 className="font-display text-4xl text-[#111111]">
-          Your bag is empty
-        </h1>
-        <p className="mt-2 text-sm text-zinc-500">
-          Add pieces to your shopping bag before proceeding to checkout.
-        </p>
-        <button
-          type="button"
-          onClick={() => navigate('/shop')}
-          className="mt-6 px-6 py-3 bg-[#111111] text-white text-sm font-medium"
-        >
-          Browse Catalogue
-        </button>
+      <main className="max-w-[1320px] mx-auto px-5 sm:px-8 py-20">
+        <EmptyState
+          title="Your bag is empty"
+          description="Add pieces to your shopping bag before proceeding to checkout."
+          actionLabel="Browse Catalogue"
+          onAction={() => navigate('/shop')}
+        />
       </main>
     );
   }
 
   return (
-    <main className="max-w-[1320px] mx-auto px-6 pt-12 pb-20">
-      <div className="pb-6 border-b border-zinc-200">
-        <p className="text-xs tracking-widest uppercase text-zinc-500">
+    <main className="max-w-[1320px] mx-auto px-5 sm:px-8 pt-10 pb-20">
+      <div className="pb-8 border-b border-[#E5E0D8]">
+        <p className="text-xs tracking-[0.18em] uppercase text-[#6E6961]">
           Secure Order Placement
         </p>
-        <h1 className="mt-1.5 font-display text-4xl font-medium text-[#111111]">
+        <h1 className="mt-2 font-display text-4xl sm:text-5xl font-medium text-[#141311]">
           Checkout
         </h1>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+      <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
         <form
           id="checkout-form"
+          noValidate
           onSubmit={(e) => void handleSubmitOrder(e)}
-          className="lg:col-span-7 space-y-10"
+          className="lg:col-span-7 space-y-8"
         >
-          {checkoutError && (
-            <div
-              role="alert"
-              className="p-4 border border-[#111111] bg-zinc-50 text-sm text-[#111111] flex items-start gap-3"
-            >
-              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
-              <span>{checkoutError}</span>
-            </div>
-          )}
+          {checkoutError && <Alert tone="error">{checkoutError}</Alert>}
 
           {/* 1. Contact */}
-          <section className="space-y-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#111111]">
+          <section className="rounded-3xl border border-[#E5E0D8] bg-white p-6 sm:p-8 space-y-5">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#141311]">
               01. Client Information
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="chk-name" className="block text-xs text-zinc-600 mb-1">
-                  Full Name
-                </label>
-                <input
-                  id="chk-name"
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="chk-email" className="block text-xs text-zinc-600 mb-1">
-                  Email Address
-                </label>
-                <input
-                  id="chk-email"
-                  type="email"
-                  required
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
-                />
-              </div>
+              <TextField
+                id="chk-name"
+                label="Full Name"
+                required
+                value={customerName}
+                onChange={(e) => {
+                  setCustomerName(e.target.value);
+                  setFieldErrors((p) => ({ ...p, customerName: '' }));
+                }}
+                error={fieldErrors.customerName}
+              />
+              <TextField
+                id="chk-email"
+                label="Email Address"
+                type="email"
+                required
+                value={customerEmail}
+                onChange={(e) => {
+                  setCustomerEmail(e.target.value);
+                  setFieldErrors((p) => ({ ...p, customerEmail: '' }));
+                }}
+                error={fieldErrors.customerEmail}
+              />
             </div>
           </section>
 
           {/* 2. Delivery Address */}
-          <section className="space-y-4 pt-6 border-t border-zinc-200">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#111111]">
+          <section className="rounded-3xl border border-[#E5E0D8] bg-white p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#141311]">
                 02. Delivery Address
               </h2>
               {savedAddresses.length > 0 && (
@@ -377,6 +400,7 @@ export function CheckoutPage() {
                       setPostalCode(addr.postal_code);
                       setCountry(addr.country);
                       setPhone(addr.phone);
+                      setFieldErrors({});
                     }
                   }}
                   options={[
@@ -393,109 +417,93 @@ export function CheckoutPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
-                <label htmlFor="chk-recipient" className="block text-xs text-zinc-600 mb-1">
-                  Recipient Name
-                </label>
-                <input
+                <TextField
                   id="chk-recipient"
-                  type="text"
+                  label="Recipient Name"
                   required
                   value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
+                  onChange={(e) => {
+                    setRecipientName(e.target.value);
+                    setFieldErrors((p) => ({ ...p, recipientName: '' }));
+                  }}
+                  error={fieldErrors.recipientName}
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="chk-line1" className="block text-xs text-zinc-600 mb-1">
-                  Street Address
-                </label>
-                <input
+                <TextField
                   id="chk-line1"
-                  type="text"
+                  label="Street Address"
                   required
                   value={line1}
-                  onChange={(e) => setLine1(e.target.value)}
+                  onChange={(e) => {
+                    setLine1(e.target.value);
+                    setFieldErrors((p) => ({ ...p, line1: '' }));
+                  }}
                   placeholder="412 Mercer Street"
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
+                  error={fieldErrors.line1}
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="chk-line2" className="block text-xs text-zinc-600 mb-1">
-                  Apartment / Suite (Optional)
-                </label>
-                <input
+                <TextField
                   id="chk-line2"
-                  type="text"
+                  label="Apartment / Suite (Optional)"
                   value={line2}
                   onChange={(e) => setLine2(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
                 />
               </div>
-              <div>
-                <label htmlFor="chk-city" className="block text-xs text-zinc-600 mb-1">
-                  City
-                </label>
-                <input
-                  id="chk-city"
-                  type="text"
-                  required
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="chk-state" className="block text-xs text-zinc-600 mb-1">
-                  State / Province
-                </label>
-                <input
-                  id="chk-state"
-                  type="text"
-                  value={stateRegion}
-                  onChange={(e) => setStateRegion(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="chk-postal" className="block text-xs text-zinc-600 mb-1">
-                  Postal Code
-                </label>
-                <input
-                  id="chk-postal"
-                  type="text"
-                  required
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="chk-country" className="block text-xs text-zinc-600 mb-1">
-                  Country
-                </label>
-                <input
-                  id="chk-country"
-                  type="text"
-                  required
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-zinc-300 text-sm bg-white"
-                />
-              </div>
+              <TextField
+                id="chk-city"
+                label="City"
+                required
+                value={city}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  setFieldErrors((p) => ({ ...p, city: '' }));
+                }}
+                error={fieldErrors.city}
+              />
+              <TextField
+                id="chk-state"
+                label="State / Province"
+                value={stateRegion}
+                onChange={(e) => setStateRegion(e.target.value)}
+              />
+              <TextField
+                id="chk-postal"
+                label="Postal Code"
+                required
+                value={postalCode}
+                onChange={(e) => {
+                  setPostalCode(e.target.value);
+                  setFieldErrors((p) => ({ ...p, postalCode: '' }));
+                }}
+                error={fieldErrors.postalCode}
+              />
+              <TextField
+                id="chk-country"
+                label="Country"
+                required
+                value={country}
+                onChange={(e) => {
+                  setCountry(e.target.value);
+                  setFieldErrors((p) => ({ ...p, country: '' }));
+                }}
+                error={fieldErrors.country}
+              />
             </div>
           </section>
 
           {/* 3. Shipping Method */}
-          <section className="space-y-4 pt-6 border-t border-zinc-200">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#111111]">
+          <section className="rounded-3xl border border-[#E5E0D8] bg-white p-6 sm:p-8 space-y-5">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#141311]">
               03. Shipping Method
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label
-                className={`border p-4 cursor-pointer flex items-start gap-3 ${
+                className={`rounded-2xl border p-4 cursor-pointer flex items-start gap-3 transition-colors ${
                   shippingMethod === 'standard'
-                    ? 'border-[#111111] bg-[#F7F7F7]'
-                    : 'border-zinc-200'
+                    ? 'border-[#141311] bg-[#F2EFEA]'
+                    : 'border-[#E5E0D8] hover:border-[#CFC8BC]'
                 }`}
               >
                 <input
@@ -503,23 +511,23 @@ export function CheckoutPage() {
                   name="shippingMethod"
                   checked={shippingMethod === 'standard'}
                   onChange={() => handleShippingChange('standard')}
-                  className="mt-1"
+                  className="mt-1 accent-[#141311]"
                 />
                 <div className="text-xs">
-                  <span className="font-semibold text-[#111111] block">
+                  <span className="font-semibold text-[#141311] block">
                     Standard Courier (3–5 days)
                   </span>
-                  <span className="text-zinc-500 mt-0.5 block">
+                  <span className="text-[#6E6961] mt-0.5 block">
                     Complimentary over $350.00, otherwise $18.00
                   </span>
                 </div>
               </label>
 
               <label
-                className={`border p-4 cursor-pointer flex items-start gap-3 ${
+                className={`rounded-2xl border p-4 cursor-pointer flex items-start gap-3 transition-colors ${
                   shippingMethod === 'express'
-                    ? 'border-[#111111] bg-[#F7F7F7]'
-                    : 'border-zinc-200'
+                    ? 'border-[#141311] bg-[#F2EFEA]'
+                    : 'border-[#E5E0D8] hover:border-[#CFC8BC]'
                 }`}
               >
                 <input
@@ -527,29 +535,29 @@ export function CheckoutPage() {
                   name="shippingMethod"
                   checked={shippingMethod === 'express'}
                   onChange={() => handleShippingChange('express')}
-                  className="mt-1"
+                  className="mt-1 accent-[#141311]"
                 />
                 <div className="text-xs">
-                  <span className="font-semibold text-[#111111] block">
+                  <span className="font-semibold text-[#141311] block">
                     Express Air Courier (1–2 days)
                   </span>
-                  <span className="text-zinc-500 mt-0.5 block">$35.00 flat rate</span>
+                  <span className="text-[#6E6961] mt-0.5 block">$35.00 flat rate</span>
                 </div>
               </label>
             </div>
           </section>
 
           {/* 4. TEST-MODE Payment Simulator */}
-          <section className="space-y-4 pt-6 border-t border-zinc-200">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#111111]">
+          <section className="rounded-3xl border border-[#E5E0D8] bg-white p-6 sm:p-8 space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#141311]">
                 04. Payment Simulation
               </h2>
-              <span className="text-xs font-mono text-zinc-600">
+              <span className="text-xs font-mono text-[#6E6961]">
                 TEST-MODE GATEWAY
               </span>
             </div>
-            <p className="text-xs text-zinc-500 leading-relaxed">
+            <p className="text-xs text-[#6E6961] leading-relaxed">
               This environment operates in TEST-MODE. Do not enter real card
               numbers. Select a simulated gateway outcome to verify order
               placement, stock deduction, and error handling.
@@ -574,10 +582,10 @@ export function CheckoutPage() {
               ].map((opt) => (
                 <label
                   key={opt.id}
-                  className={`border p-3.5 cursor-pointer text-xs ${
+                  className={`rounded-2xl border p-4 cursor-pointer text-xs transition-colors ${
                     simulatedOutcome === opt.id
-                      ? 'border-[#111111] bg-[#F7F7F7]'
-                      : 'border-zinc-200'
+                      ? 'border-[#141311] bg-[#F2EFEA]'
+                      : 'border-[#E5E0D8] hover:border-[#CFC8BC]'
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -586,12 +594,13 @@ export function CheckoutPage() {
                       name="simulatedOutcome"
                       checked={simulatedOutcome === opt.id}
                       onChange={() => setSimulatedOutcome(opt.id)}
+                      className="accent-[#141311]"
                     />
-                    <span className="font-semibold text-[#111111]">
+                    <span className="font-semibold text-[#141311]">
                       {opt.title}
                     </span>
                   </div>
-                  <p className="mt-1.5 text-zinc-500 pl-5">{opt.desc}</p>
+                  <p className="mt-1.5 text-[#6E6961] pl-5">{opt.desc}</p>
                 </label>
               ))}
             </div>
@@ -599,24 +608,26 @@ export function CheckoutPage() {
         </form>
 
         {/* Right Column: Order Summary & Coupon */}
-        <aside className="lg:col-span-5 border border-zinc-200 bg-[#F7F7F7] p-6 sm:p-8 space-y-6 lg:sticky lg:top-24">
-          <h2 className="font-display text-2xl text-[#111111]">Order Summary</h2>
+        <aside className="lg:col-span-5 rounded-3xl border border-[#E5E0D8] bg-[#F2EFEA] p-7 sm:p-8 space-y-6 lg:sticky lg:top-24">
+          <h2 className="font-display text-2xl font-medium text-[#141311]">
+            Order Summary
+          </h2>
 
-          <ul className="divide-y divide-zinc-200 border-b border-zinc-200">
+          <ul className="divide-y divide-[#DED8CE] border-b border-[#DED8CE]">
             {previewCart.items.map((item) => (
               <li
                 key={item.itemId}
                 className="py-3.5 flex items-center justify-between gap-4 text-xs"
               >
                 <div>
-                  <p className="font-medium text-[#111111]">
+                  <p className="font-medium text-[#141311]">
                     {item.productName} × {item.quantity}
                   </p>
-                  <p className="text-zinc-500">
+                  <p className="text-[#6E6961]">
                     {item.colorName} · Size {item.size}
                   </p>
                 </div>
-                <span className="font-medium tabular-nums">
+                <span className="font-medium tabular-nums text-[#141311]">
                   {formatPrice(item.lineTotalCents)}
                 </span>
               </li>
@@ -625,7 +636,7 @@ export function CheckoutPage() {
 
           {/* Coupon Entry */}
           <form onSubmit={(e) => void handleApplyCoupon(e)} className="space-y-2">
-            <label htmlFor="coupon-input" className="block text-xs font-medium text-zinc-600">
+            <label htmlFor="coupon-input" className="block text-xs font-medium text-[#5C574F]">
               Promotion Code (try NOVA15 or WELCOME10)
             </label>
             <div className="flex gap-2">
@@ -635,55 +646,59 @@ export function CheckoutPage() {
                 value={couponInput}
                 onChange={(e) => setCouponInput(e.target.value)}
                 placeholder="Enter code"
-                className="flex-1 px-3 py-2 border border-zinc-300 bg-white text-xs uppercase font-mono"
+                className="flex-1 px-4 py-2 rounded-full border border-[#DED8CE] bg-white text-xs uppercase font-mono focus:border-[#141311] focus:outline-none transition-colors"
               />
-              <button
-                type="submit"
-                className="px-4 py-2 border border-[#111111] text-xs font-medium text-[#111111] hover:bg-white"
-              >
+              <Button type="submit" variant="secondary" size="sm">
                 Apply
-              </button>
+              </Button>
             </div>
-            {couponError && (
-              <p className="text-xs text-red-700">{couponError}</p>
-            )}
+            {couponError && <p className="text-xs text-rose-700">{couponError}</p>}
             {previewCart.coupon && (
-              <p className="text-xs text-[#111111]">
-                Applied: <strong>{previewCart.coupon.code}</strong>
-              </p>
+              <div className="flex items-center justify-between text-xs text-[#141311] pt-1">
+                <span>
+                  Applied: <strong>{previewCart.coupon.code}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRemoveCoupon()}
+                  className="text-[#6E6961] hover:text-[#141311] underline underline-offset-4 cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
             )}
           </form>
 
-          <div className="space-y-2.5 text-sm border-t border-zinc-200 pt-4">
-            <div className="flex justify-between text-zinc-600">
+          <div className="space-y-2.5 text-sm border-t border-[#DED8CE] pt-4">
+            <div className="flex justify-between text-[#5C574F]">
               <span>Subtotal</span>
-              <span className="tabular-nums">
+              <span className="tabular-nums text-[#141311]">
                 {formatPrice(previewCart.totals.subtotalCents)}
               </span>
             </div>
             {previewCart.totals.discountCents > 0 && (
-              <div className="flex justify-between text-[#111111]">
+              <div className="flex justify-between text-[#141311]">
                 <span>Discount</span>
                 <span className="tabular-nums">
                   −{formatPrice(previewCart.totals.discountCents)}
                 </span>
               </div>
             )}
-            <div className="flex justify-between text-zinc-600">
+            <div className="flex justify-between text-[#5C574F]">
               <span>Shipping ({shippingMethod})</span>
-              <span className="tabular-nums">
+              <span className="tabular-nums text-[#141311]">
                 {previewCart.totals.shippingCents === 0
                   ? 'Complimentary'
                   : formatPrice(previewCart.totals.shippingCents)}
               </span>
             </div>
-            <div className="flex justify-between text-zinc-600">
+            <div className="flex justify-between text-[#5C574F]">
               <span>Estimated Tax (8%)</span>
-              <span className="tabular-nums">
+              <span className="tabular-nums text-[#141311]">
                 {formatPrice(previewCart.totals.taxCents)}
               </span>
             </div>
-            <div className="pt-3 border-t border-zinc-200 flex justify-between text-base font-semibold text-[#111111]">
+            <div className="pt-3 border-t border-[#DED8CE] flex justify-between text-base font-semibold text-[#141311]">
               <span>Total</span>
               <span className="tabular-nums">
                 {formatPrice(previewCart.totals.totalCents)}
@@ -691,16 +706,18 @@ export function CheckoutPage() {
             </div>
           </div>
 
-          <button
+          <Button
             type="submit"
             form="checkout-form"
-            disabled={submitting}
-            className="w-full py-3.5 bg-[#111111] text-white text-sm font-medium hover:bg-zinc-800 disabled:opacity-50 transition-colors"
+            variant="primary"
+            size="lg"
+            fullWidth
+            loading={submitting}
           >
             {submitting
               ? 'Processing Test Transaction...'
               : 'Place Test-Mode Order'}
-          </button>
+          </Button>
         </aside>
       </div>
     </main>

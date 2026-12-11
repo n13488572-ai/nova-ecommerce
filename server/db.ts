@@ -60,6 +60,8 @@ export function initializeSchema(db: DatabaseSync): void {
       phone TEXT NOT NULL DEFAULT '',
       role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff', 'admin')),
       is_active INTEGER NOT NULL DEFAULT 1,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      email_verified_at TEXT,
       is_sample_data INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -70,6 +72,7 @@ export function initializeSchema(db: DatabaseSync): void {
       token_hash TEXT NOT NULL UNIQUE,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       csrf_token TEXT NOT NULL,
+      remember_me INTEGER NOT NULL DEFAULT 0,
       expires_at TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -81,6 +84,24 @@ export function initializeSchema(db: DatabaseSync): void {
       expires_at TEXT NOT NULL,
       used_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS email_verification_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_rate_limits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bucket_key TEXT NOT NULL UNIQUE,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      window_started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      locked_until TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS categories (
@@ -302,5 +323,31 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id);
     CREATE INDEX IF NOT EXISTS idx_inventory_variant ON inventory_movements(variant_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_email_verif_user ON email_verification_tokens(user_id);
   `);
+
+  // Backward-compatible additive migrations for existing SQLite databases
+  const userCols = new Set(
+    (
+      db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
+    ).map((col) => col.name),
+  );
+  if (!userCols.has('email_verified')) {
+    db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0;');
+    db.exec(
+      "UPDATE users SET email_verified = 1, email_verified_at = datetime('now') WHERE email_verified = 0;",
+    );
+  }
+  if (!userCols.has('email_verified_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT;');
+  }
+
+  const sessionCols = new Set(
+    (
+      db.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>
+    ).map((col) => col.name),
+  );
+  if (!sessionCols.has('remember_me')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN remember_me INTEGER NOT NULL DEFAULT 0;');
+  }
 }

@@ -11,6 +11,7 @@ export interface AuthUser {
   phone: string;
   role: UserRole;
   isActive: boolean;
+  emailVerified: boolean;
 }
 
 export interface AuthedRequest extends Request {
@@ -50,8 +51,18 @@ export function generateOpaqueToken(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+export function generateUrlToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
 export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function constantTimeEquals(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -110,42 +121,135 @@ export function clearCookie(res: Response, name: string, req: Request): void {
   appendSetCookie(res, name, '', req, 0);
 }
 
-// Sliding-window login rate limiter (in-memory)
-const loginAttempts = new Map<string, number[]>();
-const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_WINDOW_SECONDS = 300;
 const LOGIN_MAX_ATTEMPTS = 5;
 
-export function checkLoginRateLimit(key: string): {
-  allowed: boolean;
-  retryAfterSeconds: number;
-} {
-  const now = Date.now();
-  const recent = (loginAttempts.get(key) ?? []).filter(
-    (ts) => now - ts < LOGIN_WINDOW_MS,
-  );
-  loginAttempts.set(key, recent);
-  if (recent.length >= LOGIN_MAX_ATTEMPTS) {
-    const oldest = recent[0];
-    const retryAfterSeconds = Math.max(
-      1,
-      Math.ceil((LOGIN_WINDOW_MS - (now - oldest)) / 1000),
-    );
-    return { allowed: false, retryAfterSeconds };
+export function checkRateLimit(
+  db: DatabaseSync,
+  bucketKey: string,
+  maxAttempts = LOGIN_MAX_ATTEMPTS,
+  windowSeconds = LOGIN_WINDOW_SECONDS,
+): { allowed: boolean; retryAfterSeconds: number } {
+  const nowMs = Date.now();
+  const row = db
+    .prepare(
+      `SELECT attempt_count, window_started_at, locked_until
+       FROM auth_rate_limits WHERE bucket_key = ?`,
+    )
+    .get(bucketKey) as
+    | {
+        attempt_count: number;
+        window_started_at: string;
+        locked_until: string | null;
+      }
+    | undefined;
+
+  if (!row) {
+    return { allowed: true, retryAfterSeconds: 0 };
   }
+
+  if (row.locked_until) {
+    const lockedUntilMs = new Date(row.locked_until).getTime();
+    if (lockedUntilMs > nowMs) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((lockedUntilMs - nowMs) / 1000)),
+      };
+    }
+  }
+
+  const windowStartMs = new Date(row.window_started_at).getTime();
+  if (nowMs - windowStartMs >= windowSeconds * 1000) {
+    db.prepare(
+      `UPDATE auth_rate_limits
+       SET attempt_count = 0, window_started_at = ?, locked_until = NULL, updated_at = datetime('now')
+       WHERE bucket_key = ?`,
+    ).run(new Date(nowMs).toISOString(), bucketKey);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  if (row.attempt_count >= maxAttempts) {
+    const lockedMs = windowStartMs + windowSeconds * 1000;
+    db.prepare(
+      `UPDATE auth_rate_limits
+       SET locked_until = ?, updated_at = datetime('now')
+       WHERE bucket_key = ?`,
+    ).run(new Date(lockedMs).toISOString(), bucketKey);
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((lockedMs - nowMs) / 1000)),
+    };
+  }
+
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
-export function recordFailedLogin(key: string): void {
-  const now = Date.now();
-  const recent = (loginAttempts.get(key) ?? []).filter(
-    (ts) => now - ts < LOGIN_WINDOW_MS,
-  );
-  recent.push(now);
-  loginAttempts.set(key, recent);
+export function recordRateLimitHit(
+  db: DatabaseSync,
+  bucketKey: string,
+  maxAttempts = LOGIN_MAX_ATTEMPTS,
+  windowSeconds = LOGIN_WINDOW_SECONDS,
+): void {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const row = db
+    .prepare(
+      `SELECT attempt_count, window_started_at
+       FROM auth_rate_limits WHERE bucket_key = ?`,
+    )
+    .get(bucketKey) as { attempt_count: number; window_started_at: string } | undefined;
+
+  if (!row) {
+    const locked =
+      1 >= maxAttempts ? new Date(nowMs + windowSeconds * 1000).toISOString() : null;
+    db.prepare(
+      `INSERT INTO auth_rate_limits (bucket_key, attempt_count, window_started_at, locked_until)
+       VALUES (?, 1, ?, ?)`,
+    ).run(bucketKey, nowIso, locked);
+    return;
+  }
+
+  const windowStartMs = new Date(row.window_started_at).getTime();
+  if (nowMs - windowStartMs >= windowSeconds * 1000) {
+    const locked =
+      1 >= maxAttempts ? new Date(nowMs + windowSeconds * 1000).toISOString() : null;
+    db.prepare(
+      `UPDATE auth_rate_limits
+       SET attempt_count = 1, window_started_at = ?, locked_until = ?, updated_at = datetime('now')
+       WHERE bucket_key = ?`,
+    ).run(nowIso, locked, bucketKey);
+    return;
+  }
+
+  const nextCount = row.attempt_count + 1;
+  const locked =
+    nextCount >= maxAttempts
+      ? new Date(nowMs + windowSeconds * 1000).toISOString()
+      : null;
+  db.prepare(
+    `UPDATE auth_rate_limits
+     SET attempt_count = ?, locked_until = COALESCE(?, locked_until), updated_at = datetime('now')
+     WHERE bucket_key = ?`,
+  ).run(nextCount, locked, bucketKey);
 }
 
-export function clearLoginFailures(key: string): void {
-  loginAttempts.delete(key);
+export function clearRateLimit(db: DatabaseSync, bucketKey: string): void {
+  db.prepare('DELETE FROM auth_rate_limits WHERE bucket_key = ?').run(bucketKey);
+}
+
+export function checkLoginRateLimit(
+  db: DatabaseSync,
+  key: string,
+): { allowed: boolean; retryAfterSeconds: number } {
+  return checkRateLimit(db, `login:${key}`, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS);
+}
+
+export function recordFailedLogin(db: DatabaseSync, key: string): void {
+  recordRateLimitHit(db, `login:${key}`, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS);
+}
+
+export function clearLoginFailures(db: DatabaseSync, key: string): void {
+  clearRateLimit(db, `login:${key}`);
 }
 
 const ALLOWED_RASTER_MIME_EXTENSIONS: Record<string, string[]> = {
@@ -295,7 +399,7 @@ export function attachAuthSession(db: DatabaseSync) {
     const tokenHash = hashToken(rawToken);
     const row = db
       .prepare(
-        `SELECT s.user_id, s.csrf_token, s.expires_at, u.email, u.full_name, u.phone, u.role, u.is_active
+        `SELECT s.user_id, s.csrf_token, s.expires_at, u.email, u.full_name, u.phone, u.role, u.is_active, u.email_verified
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`,
@@ -310,6 +414,7 @@ export function attachAuthSession(db: DatabaseSync) {
           phone: string;
           role: UserRole;
           is_active: number;
+          email_verified: number;
         }
       | undefined;
 
@@ -329,6 +434,7 @@ export function attachAuthSession(db: DatabaseSync) {
       phone: row.phone,
       role: row.role,
       isActive: row.is_active === 1,
+      emailVerified: row.email_verified === 1,
     };
     req.csrfToken = row.csrf_token;
     req.sessionTokenHash = tokenHash;

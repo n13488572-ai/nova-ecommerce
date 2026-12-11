@@ -205,16 +205,16 @@ export function NovaSelect({
           if (!disabled) setOpen((prev) => !prev);
         }}
         onKeyDown={handleTriggerKeyDown}
-        className={`inline-flex items-center justify-between gap-2.5 px-3 py-2 border bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#111111] disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2 border rounded-xl bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#141311] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
           open
-            ? 'border-[#111111] text-[#111111]'
-            : 'border-zinc-300 text-[#111111] hover:border-[#111111]'
+            ? 'border-[#141311] text-[#141311]'
+            : 'border-[#DED8CE] text-[#141311] hover:border-[#141311]'
         } ${className}`}
       >
         <span className="truncate">{displayLabel}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 shrink-0 text-zinc-500 transition-transform duration-150 ${
-            open ? 'rotate-180 text-[#111111]' : ''
+          className={`w-3.5 h-3.5 shrink-0 text-[#6E6961] transition-transform duration-150 ${
+            open ? 'rotate-180 text-[#141311]' : ''
           }`}
           strokeWidth={1.6}
           aria-hidden="true"
@@ -238,7 +238,7 @@ export function NovaSelect({
               left: coords.left,
               minWidth: coords.width,
             }}
-            className={`z-[90] max-h-64 overflow-y-auto bg-white border border-[#111111] shadow-[0_14px_36px_rgba(17,17,17,0.1)] py-1 divide-y divide-zinc-100 ${menuClassName}`}
+            className={`z-[90] max-h-64 overflow-y-auto rounded-2xl bg-white border border-[#E5E0D8] shadow-[0_16px_40px_rgba(20,19,17,0.12)] py-1.5 divide-y divide-[#F2EFEA] ${menuClassName}`}
           >
             {options.map((opt, idx) => {
               const isSelected = opt.value === value;
@@ -255,18 +255,18 @@ export function NovaSelect({
                   onClick={() => selectIndex(idx)}
                   className={`px-3.5 py-2.5 text-xs flex items-center justify-between gap-3 cursor-pointer select-none transition-colors ${
                     opt.disabled
-                      ? 'text-zinc-400 cursor-not-allowed'
+                      ? 'text-[#A59F96] cursor-not-allowed'
                       : isSelected
-                        ? 'bg-[#F4F4F5] font-medium text-[#111111]'
+                        ? 'bg-[#F2EFEA] font-medium text-[#141311]'
                         : isHighlighted
-                          ? 'bg-[#F7F7F7] text-[#111111]'
-                          : 'text-zinc-700 hover:bg-[#F7F7F7] hover:text-[#111111]'
+                          ? 'bg-[#FAF9F7] text-[#141311]'
+                          : 'text-[#4F4A43] hover:bg-[#FAF9F7] hover:text-[#141311]'
                   }`}
                 >
                   <span className="truncate">{opt.label}</span>
                   {isSelected && (
                     <Check
-                      className="w-3.5 h-3.5 shrink-0 text-[#111111]"
+                      className="w-3.5 h-3.5 shrink-0 text-[#141311]"
                       strokeWidth={1.8}
                       aria-hidden="true"
                     />

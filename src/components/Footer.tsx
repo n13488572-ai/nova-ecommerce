@@ -4,22 +4,22 @@ export function Footer() {
   const { navigate } = useStore();
 
   return (
-    <footer className="border-t border-zinc-200 bg-white mt-24">
-      <div className="max-w-[1320px] mx-auto px-6 py-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+    <footer className="bg-[#141311] text-[#FAF9F7] mt-24">
+      <div className="max-w-[1320px] mx-auto px-6 sm:px-8 py-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
         <div>
-          <span className="font-display text-xl tracking-[0.22em] font-semibold text-[#111111]">
+          <span className="font-display text-xl tracking-[0.26em] font-semibold text-[#FAF9F7]">
             NOVA
           </span>
-          <p className="mt-3 text-sm text-zinc-500 leading-relaxed max-w-xs">
-            Architectural tailoring, Italian calfskin footwear, and enduring wardrobe essentials.
+          <p className="mt-4 text-sm text-[#A59F96] leading-relaxed max-w-xs">
+            Architectural tailoring, Italian calfskin footwear, and enduring wardrobe essentials crafted with quiet restraint.
           </p>
         </div>
 
         <div>
-          <h3 className="text-xs font-semibold tracking-wider uppercase text-[#111111]">
+          <h3 className="text-xs font-semibold tracking-wider uppercase text-[#FAF9F7]/90">
             Catalogue
           </h3>
-          <ul className="mt-4 space-y-2.5 text-sm text-zinc-600">
+          <ul className="mt-4 space-y-2.5 text-sm text-[#A59F96]">
             <li>
               <a
                 href="/shop?category=clothing"
@@ -27,7 +27,7 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/shop?category=clothing');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Clothing
               </a>
@@ -39,7 +39,7 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/shop?category=shoes');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Shoes
               </a>
@@ -51,31 +51,19 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/shop?category=bags');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Bags
-              </a>
-            </li>
-            <li>
-              <a
-                href="/shop?category=accessories"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('/shop?category=accessories');
-                }}
-                className="hover:text-[#111111]"
-              >
-                Accessories
               </a>
             </li>
           </ul>
         </div>
 
         <div>
-          <h3 className="text-xs font-semibold tracking-wider uppercase text-[#111111]">
+          <h3 className="text-xs font-semibold tracking-wider uppercase text-[#FAF9F7]/90">
             Client Care
           </h3>
-          <ul className="mt-4 space-y-2.5 text-sm text-zinc-600">
+          <ul className="mt-4 space-y-2.5 text-sm text-[#A59F96]">
             <li>
               <a
                 href="/account"
@@ -83,7 +71,7 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/account');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Order History
               </a>
@@ -95,7 +83,7 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/wishlist');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Saved Wishlist
               </a>
@@ -107,7 +95,7 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/cart');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Shopping Bag
               </a>
@@ -119,7 +107,7 @@ export function Footer() {
                   e.preventDefault();
                   navigate('/forgot-password');
                 }}
-                className="hover:text-[#111111]"
+                className="hover:text-[#FAF9F7] transition-colors"
               >
                 Password Recovery
               </a>
@@ -128,20 +116,20 @@ export function Footer() {
         </div>
 
         <div>
-          <h3 className="text-xs font-semibold tracking-wider uppercase text-[#111111]">
-            Environment & Payments
+          <h3 className="text-xs font-semibold tracking-wider uppercase text-[#FAF9F7]/90">
+            Environment &amp; Delivery
           </h3>
-          <p className="mt-4 text-xs text-zinc-500 leading-relaxed">
+          <p className="mt-4 text-xs text-[#A59F96] leading-relaxed">
             Checkout operates in TEST-MODE simulation. No real card numbers are collected or processed.
           </p>
-          <p className="mt-2 text-xs text-zinc-500 leading-relaxed">
-            Complimentary standard shipping on orders over $350.00.
+          <p className="mt-2.5 text-xs text-[#A59F96] leading-relaxed">
+            Complimentary standard courier shipping on orders over $350.00.
           </p>
         </div>
       </div>
 
-      <div className="border-t border-zinc-200/80">
-        <div className="max-w-[1320px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+      <div className="border-t border-white/10">
+        <div className="max-w-[1320px] mx-auto px-6 sm:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#A59F96]">
           <span>© {new Date().getFullYear()} NOVA Fashion Retail. All rights reserved.</span>
           <div className="flex items-center gap-4">
             <a
@@ -150,7 +138,7 @@ export function Footer() {
                 e.preventDefault();
                 navigate('/shop?sale=1');
               }}
-              className="hover:text-[#111111]"
+              className="hover:text-[#FAF9F7] transition-colors"
             >
               Seasonal Archive
             </a>
@@ -161,9 +149,9 @@ export function Footer() {
                 e.preventDefault();
                 navigate('/login');
               }}
-              className="hover:text-[#111111]"
+              className="hover:text-[#FAF9F7] transition-colors"
             >
-              Client & Staff Access
+              Client &amp; Staff Access
             </a>
           </div>
         </div>

@@ -15,10 +15,10 @@ export function ToastContainer() {
         <div
           key={toast.id}
           role="status"
-          className={`pointer-events-auto flex items-center justify-between gap-4 px-4 py-3 border text-sm shadow-sm transition-all ${
+          className={`pointer-events-auto flex items-center justify-between gap-4 px-4 py-3.5 rounded-2xl border text-sm shadow-lg transition-all ${
             toast.type === 'error'
-              ? 'bg-[#111111] text-white border-[#111111]'
-              : 'bg-white text-[#111111] border-zinc-200'
+              ? 'bg-[#141311] text-[#FAF9F7] border-[#141311]'
+              : 'bg-white text-[#141311] border-[#E5E0D8]'
           }`}
         >
           <span className="leading-snug">
@@ -29,7 +29,7 @@ export function ToastContainer() {
             type="button"
             onClick={() => dismissToast(toast.id)}
             aria-label="Dismiss notification"
-            className="shrink-0 opacity-70 hover:opacity-100 p-1"
+            className="shrink-0 opacity-70 hover:opacity-100 p-1.5 rounded-full hover:bg-black/5 cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

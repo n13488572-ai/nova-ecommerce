@@ -7,6 +7,7 @@ export interface User {
   phone: string;
   role: UserRole;
   isActive: boolean;
+  emailVerified: boolean;
 }
 
 export interface Category {

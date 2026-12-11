@@ -1,5 +1,6 @@
 import base64
 import os
+from urllib.parse import parse_qs, urlparse
 import pytest
 from app import create_app
 from app.extensions import db
@@ -25,7 +26,13 @@ def test_rbac_blocks_customer_and_allows_admin(client):
 
     reg = test_client.post(
         "/api/auth/register",
-        json={"email": "client@example.com", "password": "Password123!", "fullName": "Client User"},
+        json={
+            "email": "client@example.com",
+            "password": "Password123!",
+            "confirmPassword": "Password123!",
+            "acceptTerms": True,
+            "fullName": "Client User",
+        },
     )
     assert reg.status_code == 201
     assert test_client.get("/api/admin/overview").status_code == 403
@@ -37,8 +44,91 @@ def test_rbac_blocks_customer_and_allows_admin(client):
     assert boot.status_code == 201
     csrf = boot.get_json()["csrfToken"]
     assert test_client.get("/api/admin/overview").status_code == 200
+    assert test_client.get("/api/admin/audit-logs").status_code == 200
     assert test_client.post("/api/auth/admin-bootstrap", json={"email": "x@x.com", "password": "Password123!", "fullName": "X"}).status_code == 409
     assert csrf
+
+
+def test_auth_overhaul_verification_reset_rate_limit_and_rbac(client):
+    test_client, _ = client
+
+    # Weak password or missing terms fails cleanly
+    assert (
+        test_client.post(
+            "/api/auth/register",
+            json={
+                "email": "weak@example.com",
+                "password": "weak",
+                "confirmPassword": "weak",
+                "acceptTerms": True,
+                "fullName": "Weak User",
+            },
+        ).status_code
+        == 400
+    )
+
+    reg = test_client.post(
+        "/api/auth/register",
+        json={
+            "email": "elena@example.com",
+            "password": "ValidPassword123",
+            "confirmPassword": "ValidPassword123",
+            "acceptTerms": True,
+            "fullName": "Elena Rostova",
+        },
+    )
+    assert reg.status_code == 201
+    verif_url = reg.get_json()["devVerificationUrl"]
+    verif_token = parse_qs(urlparse(verif_url).query)["token"][0]
+
+    # Duplicate email fails with 409
+    assert (
+        test_client.post(
+            "/api/auth/register",
+            json={
+                "email": "ELENA@example.com",
+                "password": "ValidPassword123",
+                "confirmPassword": "ValidPassword123",
+                "acceptTerms": True,
+                "fullName": "Elena Duplicate",
+            },
+        ).status_code
+        == 409
+    )
+
+    # Single-use email verification
+    assert test_client.post("/api/auth/verify-email", json={"token": verif_token}).status_code == 200
+    assert test_client.post("/api/auth/verify-email", json={"token": verif_token}).status_code == 400
+
+    # Forgot + reset password single-use & invalidates prior token
+    f1 = test_client.post("/api/auth/forgot-password", json={"email": "elena@example.com"}).get_json()["devResetUrl"]
+    t1 = parse_qs(urlparse(f1).query)["token"][0]
+    f2 = test_client.post("/api/auth/forgot-password", json={"email": "elena@example.com"}).get_json()["devResetUrl"]
+    t2 = parse_qs(urlparse(f2).query)["token"][0]
+
+    assert test_client.get(f"/api/auth/reset-password/validate?token={t1}").get_json()["valid"] is False
+    assert test_client.get(f"/api/auth/reset-password/validate?token={t2}").get_json()["valid"] is True
+    assert (
+        test_client.post(
+            "/api/auth/reset-password",
+            json={"token": t2, "newPassword": "ResetPassword456", "confirmPassword": "ResetPassword456"},
+        ).status_code
+        == 200
+    )
+    assert (
+        test_client.post(
+            "/api/auth/reset-password",
+            json={"token": t2, "newPassword": "ResetPassword789", "confirmPassword": "ResetPassword789"},
+        ).status_code
+        == 400
+    )
+
+    # Rate limit after 5 failed attempts
+    for _ in range(5):
+        assert test_client.post("/api/auth/login", json={"email": "locked@example.com", "password": "BadPassword1"}).status_code == 401
+    limited = test_client.post("/api/auth/login", json={"email": "locked@example.com", "password": "BadPassword1"})
+    assert limited.status_code == 429
+    assert limited.headers.get("Retry-After")
 
 
 def test_cart_checkout_stock_locking_and_cancellation(client):
@@ -47,7 +137,13 @@ def test_cart_checkout_stock_locking_and_cancellation(client):
 
     reg = test_client.post(
         "/api/auth/register",
-        json={"email": "shopper@example.com", "password": "Password123!", "fullName": "Shopper"},
+        json={
+            "email": "shopper@example.com",
+            "password": "Password123!",
+            "confirmPassword": "Password123!",
+            "acceptTerms": True,
+            "fullName": "Shopper",
+        },
     )
     csrf = reg.get_json()["csrfToken"]
 

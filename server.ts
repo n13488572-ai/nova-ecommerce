@@ -89,7 +89,7 @@ export async function createServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -109,9 +109,17 @@ export async function createServer() {
   return app;
 }
 
+import { fileURLToPath } from 'node:url';
+
+const currentFile = fileURLToPath(import.meta.url);
 const isDirectExecution =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
+  !process.env.NO_SERVER_LISTEN &&
+  Boolean(
+    process.argv[1] &&
+      (path.resolve(process.argv[1]) === currentFile ||
+        process.argv[1].endsWith('server.ts') ||
+        process.argv[1].endsWith('server.js')),
+  );
 
 if (isDirectExecution) {
   const port = Number(process.env.PORT || 3000);

@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiError, apiRequest, setCsrfToken } from '../api';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ApiError, apiRequest, setCsrfToken, setUnauthorizedHandler } from '../api';
 import type { CartPayload, Category, Collection, User, WishlistItem } from '../types';
 
 export interface ToastMessage {
@@ -56,6 +56,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     () => window.location.pathname + window.location.search,
   );
   const [user, setUser] = useState<User | null>(null);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
   const [authLoaded, setAuthLoaded] = useState(false);
   const [cart, setCart] = useState<CartPayload>(emptyCart);
   const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
@@ -80,10 +82,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const navigate = useCallback((to: string) => {
-    if (to !== window.location.pathname + window.location.search) {
-      window.history.pushState({}, '', to);
+    let target = to;
+    if (to.startsWith('http://') || to.startsWith('https://')) {
+      try {
+        const u = new URL(to);
+        target = u.pathname + u.search;
+      } catch {
+        target = to;
+      }
     }
-    setRoute(to);
+    if (target !== window.location.pathname + window.location.search) {
+      window.history.pushState({}, '', target);
+    }
+    setRoute(target);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
@@ -94,6 +105,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (userRef.current) {
+        setUser(null);
+        setCsrfToken(null);
+        setWishlist([]);
+        notify('Your session expired. Please sign in again.', 'info');
+      }
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [notify]);
 
   const refreshCart = useCallback(async () => {
     try {
@@ -140,7 +163,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         apiRequest<{ categories: Category[] }>('/api/categories'),
         apiRequest<{ collections: Collection[] }>('/api/collections'),
       ]);
-      setCategories(catRes.categories);
+      setCategories(catRes.categories.filter((c) => c.slug !== 'accessories'));
       setCollections(colRes.collections);
     } catch {
       // Ignore initial load error

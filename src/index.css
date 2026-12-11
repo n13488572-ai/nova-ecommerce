@@ -1,21 +1,24 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Cormorant Garamond", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: #111111;
-    background-color: #ffffff;
+    color: #141311;
+    background-color: #FAF9F7;
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  h1, h2, .font-display {
+  h1, h2, h3, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   .tabular-nums {
@@ -23,7 +26,7 @@
   }
 
   *:focus-visible {
-    outline: 2px solid #111111;
+    outline: 2px solid #141311;
     outline-offset: 2px;
   }
 
@@ -33,6 +36,12 @@
   input[type="search"]::-webkit-search-results-decoration {
     -webkit-appearance: none;
     appearance: none;
+  }
+
+  .nova-header-glass {
+    background-color: rgba(250, 249, 247, 0.86);
+    backdrop-filter: saturate(160%) blur(18px);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
   }
 }
 

@@ -634,6 +634,7 @@ def list_customers():
                 "phone": u.phone,
                 "role": u.role,
                 "is_active": u.is_active,
+                "email_verified": u.email_verified,
                 "is_sample_data": u.is_sample_data,
                 "created_at": u.created_at.isoformat() if u.created_at else "",
                 "order_count": len(orders),
@@ -655,7 +656,14 @@ def create_staff():
         return jsonify({"error": "Valid email, name, and 8+ character password required."}), 400
     if User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already exists."}), 409
-    user = User(email=email, password_hash=hash_password(password), full_name=full_name, role=role, is_active=1)
+    user = User(
+        email=email,
+        password_hash=hash_password(password),
+        full_name=full_name,
+        role=role,
+        is_active=1,
+        email_verified=1,
+    )
     db.session.add(user)
     db.session.flush()
     log_admin_activity(g.auth_user, "create_staff_account", "user", user.id, {"email": email, "role": role}, request.remote_addr or "")
@@ -831,7 +839,7 @@ def inventory_report():
 
 
 @admin_bp.get("/audit-logs")
-@staff_or_admin_required
+@admin_required
 def list_audit_logs():
     logs = AdminActivityLog.query.order_by(AdminActivityLog.created_at.desc(), AdminActivityLog.id.desc()).limit(100).all()
     return jsonify(

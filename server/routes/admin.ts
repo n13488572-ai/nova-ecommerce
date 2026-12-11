@@ -825,7 +825,7 @@ export function createAdminRouter(db: DatabaseSync): Router {
   router.get('/customers', (_req, res) => {
     const users = db
       .prepare(
-        `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.is_active, u.is_sample_data, u.created_at,
+        `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.is_active, u.email_verified, u.is_sample_data, u.created_at,
                 COUNT(o.id) AS order_count,
                 COALESCE(SUM(CASE WHEN o.status != 'cancelled' THEN o.total_cents ELSE 0 END), 0) AS lifetime_spend_cents
          FROM users u
@@ -858,8 +858,8 @@ export function createAdminRouter(db: DatabaseSync): Router {
     const id = Number(
       db
         .prepare(
-          `INSERT INTO users (email, password_hash, full_name, phone, role, is_active, is_sample_data)
-           VALUES (?, ?, ?, '', ?, 1, 0)`,
+          `INSERT INTO users (email, password_hash, full_name, phone, role, is_active, email_verified, email_verified_at, is_sample_data)
+           VALUES (?, ?, ?, '', ?, 1, 1, datetime('now'), 0)`,
         )
         .run(email, hashPassword(password), fullName, role).lastInsertRowid,
     );
@@ -955,7 +955,7 @@ export function createAdminRouter(db: DatabaseSync): Router {
     res.json({ movements, stockValuation });
   });
 
-  router.get('/audit-logs', (_req, res) => {
+  router.get('/audit-logs', requireAdmin, (_req, res) => {
     const logs = db
       .prepare(
         `SELECT id, actor_email, action, entity_type, entity_id, details_json, ip_address, created_at

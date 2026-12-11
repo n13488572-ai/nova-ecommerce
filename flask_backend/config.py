@@ -27,7 +27,10 @@ class BaseConfig:
     SQLALCHEMY_DATABASE_URI = _normalize_database_url(os.environ.get("DATABASE_URL"))
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
-    SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "72"))
+    SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "24"))
+    REMEMBER_ME_TTL_DAYS = int(os.environ.get("REMEMBER_ME_TTL_DAYS", "30"))
+    RESET_TOKEN_TTL_MINUTES = int(os.environ.get("RESET_TOKEN_TTL_MINUTES", "20"))
+    EMAIL_VERIFICATION_TTL_HOURS = int(os.environ.get("EMAIL_VERIFICATION_TTL_HOURS", "24"))
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
     SESSION_COOKIE_SECURE = _parse_bool(os.environ.get("SESSION_COOKIE_SECURE"), False)
@@ -39,6 +42,16 @@ class BaseConfig:
     ]
     AUTO_INIT_DB = _parse_bool(os.environ.get("AUTO_INIT_DB"), True)
     MAX_CONTENT_LENGTH = 5 * 1024 * 1024
+
+    # Configurable transactional email delivery (SMTP in production; outbox preview only in non-prod)
+    MAIL_PROVIDER = os.environ.get("MAIL_PROVIDER", "console").strip().lower()
+    MAIL_FROM = os.environ.get("MAIL_FROM", "NOVA <no-reply@nova-atelier.com>").strip()
+    SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+    SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+    SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "").strip()
+    SMTP_USE_TLS = _parse_bool(os.environ.get("SMTP_USE_TLS"), True)
+    APP_BASE_URL = os.environ.get("APP_BASE_URL", os.environ.get("APP_URL", "")).strip().rstrip("/")
 
 
 class DevelopmentConfig(BaseConfig):

@@ -1,6 +1,6 @@
 # NOVA — Contemporary Luxury Fashion E-Commerce Platform
 
-NOVA is a full-stack fashion retail platform built around a minimalist gallery-white storefront, variant-level inventory tracking (size, color, SKU), server-side pricing and coupon validation, transactional checkout with a clearly labelled **TEST-MODE** payment simulator, customer account management, and a role-protected administrative console.
+NOVA is a full-stack fashion retail platform built around a minimalist gallery-white storefront, variant-level inventory tracking (size, color, SKU), server-side pricing and coupon validation, transactional checkout with a clearly labelled **TEST-MODE** payment simulator, hardened customer authentication (registration, email verification, password reset, session security, and RBAC), and a role-protected administrative console.
 
 ---
 
@@ -11,8 +11,8 @@ During environment inspection in Google AI Studio Build Mode:
 - **Python constraint**: `python3` (`3.11.2`) is present with stdlib `sqlite3`, **but `pip3`, `flask`, `sqlalchemy`, `alembic`, and `pytest` are not installed** in this container.
 
 Per project architecture requirements:
-1. **Compatible Runnable Preview (`/server.ts`, `/server/*`, `/src/*`)**: Runs directly on port `3000` with Express, `node:sqlite` relational persistence, `scrypt` password hashing, `HttpOnly` sessions, CSRF protection, RBAC, and the React + Tailwind frontend.
-2. **Production Python Flask + PostgreSQL Service (`/flask_backend/` + `/Dockerfile` + `/render.yaml`)**: Modular Flask + SQLAlchemy + Alembic + Gunicorn backend configured to serve the built Vite SPA (`dist/`), normalize `DATABASE_URL` (`postgres://` and `postgresql://` → `postgresql+psycopg2://`), trust HTTPS reverse proxies via Werkzeug `ProxyFix`, initialize schema tables on startup if missing, and seed initial catalogue data only when the database is empty.
+1. **Compatible Runnable Preview (`/server.ts`, `/server/*`, `/src/*`)**: Runs directly on port `3000` with Express, `node:sqlite` relational persistence, `scrypt` password hashing, `HttpOnly` sessions with sliding/remember-me lifetimes, DB-backed rate limiting, CSRF protection, RBAC, and the React + Tailwind frontend.
+2. **Production Python Flask + PostgreSQL Service (`/flask_backend/` + `/Dockerfile` + `/render.yaml`)**: Modular Flask + SQLAlchemy + Alembic + Gunicorn backend configured to serve the built Vite SPA (`dist/`), normalize `DATABASE_URL` (`postgres://` and `postgresql://` → `postgresql+psycopg2://`), trust HTTPS reverse proxies via Werkzeug `ProxyFix`, initialize schema tables and additive auth columns on startup if missing, dispatch transactional auth emails via SMTP when configured, and seed initial catalogue data only when the database is empty.
 
 ---
 
@@ -31,12 +31,13 @@ Per project architecture requirements:
 ├── package.json
 ├── server.ts                       # Express + Vite runtime entry point (port 3000)
 ├── server/                         # Runnable preview backend modules
-│   ├── db.ts                       # SQLite schema (20 tables) & transaction helper
+│   ├── db.ts                       # SQLite schema (22 tables) & additive upgrade + transaction helper
 │   ├── domain.ts                   # Pure pricing, coupon, stock, & order transition logic
 │   ├── domain.test.ts              # Unit tests (node:test)
-│   ├── api.test.ts                 # End-to-end API integration tests (node:test)
+│   ├── api.test.ts                 # End-to-end API & auth integration tests (node:test)
+│   ├── email.ts                    # Transactional email service (SMTP / non-prod dev outbox)
 │   ├── payment.ts                  # Modular TEST-MODE payment gateway
-│   ├── security.ts                 # scrypt hashing, HttpOnly cookies, CSRF, rate-limit, RBAC
+│   ├── security.ts                 # scrypt, constant-time compare, DB rate-limit, HttpOnly cookies, CSRF, RBAC
 │   ├── seed.ts                     # Fashion catalog, variants, coupons, & sample orders
 │   └── routes/
 │       ├── auth.ts
@@ -50,8 +51,12 @@ Per project architecture requirements:
 │   ├── index.css
 │   ├── App.tsx
 │   ├── assets/images/              # Generated studio fashion photography
+│   ├── utils/
+│   │   ├── validation.ts           # Password strength, email, name, & shipping validation
+│   │   └── validation.test.ts      # Validation unit tests (node:test)
 │   ├── context/StoreContext.tsx
 │   ├── components/
+│   │   ├── ui/                     # Reusable Alert, Button, EmptyState, FormField, LoadingSkeleton, Modal
 │   │   ├── CartDrawer.tsx
 │   │   ├── Footer.tsx
 │   │   ├── Navbar.tsx
@@ -81,6 +86,7 @@ Per project architecture requirements:
     │   ├── security.py
     │   ├── seed.py
     │   ├── services/
+    │   │   ├── email.py            # SMTP transactional email + non-prod preview outbox
     │   │   ├── payment.py
     │   │   └── pricing.py
     │   └── routes/
@@ -93,7 +99,8 @@ Per project architecture requirements:
     │   ├── alembic.ini
     │   ├── env.py
     │   └── versions/
-    │       └── 0001_initial_nova_schema.py
+    │       ├── 0001_initial_nova_schema.py
+    │       └── 0002_auth_overhaul_security.py
     └── tests/
         └── test_nova_flask.py
 ```
@@ -112,11 +119,16 @@ Copy `.env.example` to `.env` before customizing configuration:
 | `SESSION_COOKIE_SECURE` | Require HTTPS on session & guest-cart cookies | `true` in `ProductionConfig` |
 | `SESSION_COOKIE_SAMESITE` | Cookie `SameSite` policy (`Lax` for custom domain, `None` for cross-site iframes) | `Lax` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated origins allowed for cross-origin API calls | *(empty — same-origin only)* |
-| `AUTO_INIT_DB` | Auto-create missing tables & seed empty DB on Flask startup | `1` |
+| `AUTO_INIT_DB` | Auto-create missing tables, apply additive columns, & seed empty DB on Flask startup | `1` |
 | `NOVA_ADMIN_EMAIL` | Optional pre-configured administrator email | `admin@nova-atelier.com` |
-| `NOVA_ADMIN_PASSCODE` | Optional administrator password (server-verified) | *(unset — uses first-run claim UI)* |
+| `NOVA_ADMIN_PASSCODE` | Optional administrator password (constant-time server verification) | *(unset — uses first-run claim UI)* |
 | `NOVA_SQLITE_PATH` | SQLite file path for Express preview | `data/nova.db` |
-| `SESSION_TTL_HOURS` | Server session expiration duration | `72` |
+| `SESSION_TTL_HOURS` | Default server session expiration duration | `24` |
+| `REMEMBER_ME_TTL_DAYS` | Extended session lifetime when Remember Me is selected | `30` |
+| `MAIL_PROVIDER` | Outgoing mail mode (`dev_preview` or `smtp`) | `dev_preview` |
+| `MAIL_FROM` | Sender address for verification & password-reset emails | `no-reply@nova-atelier.com` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_USE_TLS` | Production SMTP credentials for password reset & verification emails | *(unset)* |
+| `APP_BASE_URL` | Canonical public URL used in emailed reset & verification links | `http://localhost:3000` |
 
 ---
 
@@ -129,15 +141,15 @@ npm run dev
 
 The storefront and `/api/*` endpoints run together on `http://localhost:3000`.
 
-### Running Automated Tests (Preview Backend)
+### Running Automated Tests (Preview & Validation)
 
 ```bash
-npx --yes tsx --test server/domain.test.ts server/api.test.ts
+npx --yes tsx --test src/utils/validation.test.ts server/domain.test.ts server/api.test.ts
 ```
 
 ### Seed Data & Administrator Creation
 
-On first boot, empty databases are populated with 4 categories, 3 collections, 8 fashion products, 30+ size/color variants with independent stock levels, 3 coupon codes (`NOVA15`, `ATELIER50`, `WELCOME10`), and a sample customer (`claire.dubois@example.com` / `NovaDemo2026!`) with 2 historical sample orders flagged `is_sample_data = 1`.
+On first boot, empty databases are populated with 4 categories, 3 collections, 8 fashion products, 30+ size/color variants with independent stock levels, 3 coupon codes (`NOVA15`, `ATELIER50`, `WELCOME10`), and a verified sample customer (`claire.dubois@example.com` / `NovaDemo2026!`) with 2 historical sample orders flagged `is_sample_data = 1`.
 
 **Creating an Administrator:**
 1. Either set `NOVA_ADMIN_EMAIL` and `NOVA_ADMIN_PASSCODE` in your hosting environment secrets, **or**
@@ -149,12 +161,10 @@ On first boot, empty databases are populated with 4 categories, 3 collections, 8
 
 ### Step 1: Push Your Codebase to GitHub
 
-Download or export the project directory to your local machine, then initialize and push a Git repository:
-
 ```bash
 git init
 git add .
-git commit -m "Initial NOVA production release"
+git commit -m "NOVA 2.0 release"
 git branch -M main
 git remote add origin https://github.com/<your-username>/nova-atelier.git
 git push -u origin main
@@ -166,31 +176,8 @@ git push -u origin main
 2. Connect your `nova-atelier` GitHub repository. Render automatically detects `render.yaml`, which provisions:
    - A managed PostgreSQL database (`nova-db`) linked via `DATABASE_URL`.
    - A Dockerized single-service web app (`nova-atelier`) built from `Dockerfile` (builds the Vite React bundle into `dist/`, installs `flask_backend/requirements.txt`, and serves both UI and `/api/*` via Gunicorn).
-3. In the Render environment prompt, optionally enter `NOVA_ADMIN_PASSCODE` (or leave unset to claim your administrator account from `/login` after first boot). `FLASK_SECRET_KEY` is generated automatically.
-4. Once deployed, your live storefront will be available at a clean URL such as `https://nova-atelier.onrender.com`, with `/api/health` confirming `{"status": "ok", "runtime": "python-flask", "database": "postgresql"}`.
-
-### Step 2B: Deploy on Railway
-
-1. In [Railway](https://railway.app), click **New Project → Deploy from GitHub repo** and select your repository.
-2. Add a **PostgreSQL** service inside the same project (`+ Create → Database → Add PostgreSQL`).
-3. In your web service **Variables**, add:
-   - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
-   - `FLASK_CONFIG=config.ProductionConfig`
-   - `FLASK_SECRET_KEY=<generate a 64-char hex secret>`
-   - `SESSION_COOKIE_SECURE=true`
-   - `SESSION_COOKIE_SAMESITE=Lax`
-   - `AUTO_INIT_DB=1`
-4. Railway detects `Dockerfile` automatically, builds `dist/`, installs Python dependencies, and starts Gunicorn bound to `$PORT`. Generate a public domain under **Settings → Networking**.
-
-### Step 2C: Deploy on Fly.io
-
-```bash
-fly launch --no-deploy
-fly postgres create --name nova-pg
-fly postgres attach nova-pg
-fly secrets set FLASK_SECRET_KEY="$(openssl rand -hex 32)" FLASK_CONFIG="config.ProductionConfig"
-fly deploy
-```
+3. Configure `MAIL_PROVIDER=smtp` and your `SMTP_*` / `APP_BASE_URL` secrets in Render for live verification and password-reset emails.
+4. Once deployed, verify `/api/health` returns `{"status": "ok", "runtime": "python-flask", "database": "postgresql"}`.
 
 ### Local Flask Setup & Migrations
 
@@ -201,7 +188,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Optional explicit Alembic migration check
+# Alembic migration upgrade
 export FLASK_APP=run.py
 flask db upgrade
 
@@ -216,20 +203,24 @@ python run.py
 
 ## REST API Endpoint Reference
 
-### Authentication & Client Profile
-- `GET /api/auth/me` — Current authenticated user & CSRF token
+### Authentication, Verification & Recovery
+- `GET /api/auth/me` — Current authenticated user (`emailVerified`, `role`) & CSRF token
 - `GET /api/auth/admin-bootstrap-status` — Check whether an admin account is configured
 - `POST /api/auth/admin-bootstrap` — One-time initial administrator claim
-- `POST /api/auth/register` — Customer registration (merges guest cart)
-- `POST /api/auth/login` — Session login with sliding-window rate limiting
+- `POST /api/auth/register` — Customer registration (password complexity, confirmation, terms acceptance, duplicate-email `409`, verification email issuance, guest cart merge)
+- `POST /api/auth/login` — Session login with DB-backed sliding-window rate limiting (`429` + `Retry-After`), session regeneration, and `rememberMe` (`30d` vs `24h`)
 - `POST /api/auth/logout` — Revoke server session & clear cookie
-- `POST /api/auth/forgot-password` & `POST /api/auth/reset-password` — Tokenized password recovery
+- `POST /api/auth/logout-all` — Invalidate all other sessions for the signed-in user
+- `POST /api/auth/change-password` — Verify current password, update hash, invalidate all sessions, and issue a fresh regenerated session + CSRF token
+- `POST /api/auth/forgot-password` — Revoke prior unused tokens & issue single-use 20-minute SHA-256 reset token
+- `GET /api/auth/reset-password/validate` — Pre-flight reset token validation
+- `POST /api/auth/reset-password` — Single-use password reset with confirmation & full multi-device session revocation
+- `POST /api/auth/verify-email` & `POST /api/auth/resend-verification` — Email verification and rate-limited re-dispatch
 - `PATCH /api/auth/profile` — Update client profile
-- `GET/POST/DELETE /api/auth/addresses` — Saved delivery addresses
+- `GET/POST/DELETE /api/auth/addresses`, `PATCH /api/auth/addresses/:id/default` — Saved delivery addresses & default selection
 
 ### Catalogue & Reviews
-- `GET /api/categories` — Active fashion categories
-- `GET /api/collections` — Active seasonal collections
+- `GET /api/categories` & `GET /api/collections` — Active taxonomy
 - `GET /api/products` — Search, category, collection, size, color, sale, new-arrival filters, sorting & pagination
 - `GET /api/products/:slug` — Product gallery, variant stock matrix, reviews & related items
 - `POST /api/products/:slug/reviews` — Submit review (authenticated)
@@ -244,9 +235,9 @@ python run.py
 ### Administration (`staff` / `admin` RBAC)
 - `GET /api/admin/overview` — Real DB metrics separating Live Storefront vs Sample Seed activity
 - `GET/PATCH /api/admin/orders`, `/api/admin/orders/:id/status` — Order fulfillment & cancellation restock
-- `GET/POST/PATCH/DELETE /api/admin/products`, `/variants` — Catalog & SKU stock management
+- `GET/POST/PATCH/DELETE /api/admin/products`, `/variants`, `/images`, `/uploads/image` — Catalog, imagery, & SKU stock management
 - `POST /api/admin/categories`, `/collections` — Taxonomy creation
 - `GET/POST/PATCH /api/admin/coupons` — Discount management
 - `GET/PATCH /api/admin/reviews` — Review moderation
-- `GET /api/admin/customers`, `POST /api/admin/staff` — User & staff provisioning (admin-only for staff creation)
-- `GET /api/admin/reports/sales`, `/api/admin/reports/inventory`, `/api/admin/audit-logs` — Financial, movement & audit logs
+- `GET /api/admin/customers`, `POST /api/admin/staff`, `PATCH /api/admin/users/:id/role` — Customer overview (`admin` required for staff provisioning & role updates)
+- `GET /api/admin/reports/sales`, `/api/admin/reports/inventory`, `GET /api/admin/audit-logs` — Financial, movement & audit logs (`admin` required for audit logs)

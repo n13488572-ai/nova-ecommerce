@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { NovaSelect } from '../components/NovaSelect';
 import { ProductCard } from '../components/ProductCard';
+import { Button, EmptyState, ProductGridSkeleton } from '../components/ui';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 
@@ -48,7 +49,6 @@ export function ShopPage() {
   });
   const [loading, setLoading] = useState(true);
 
-  // Sync URL query params into local filters when route changes externally (e.g. footer/navbar clicks)
   useEffect(() => {
     const sp = new URLSearchParams(route.split('?')[1] || '');
     setQuery(sp.get('q') || '');
@@ -85,6 +85,11 @@ export function ShopPage() {
         setProducts(res.products);
         setPagination(res.pagination);
       })
+      .catch(() => {
+        if (active) {
+          setProducts([]);
+        }
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -117,22 +122,23 @@ export function ShopPage() {
     onlyFeatured;
 
   return (
-    <main className="max-w-[1320px] mx-auto px-6 pt-12 pb-16">
-      <div className="pb-8 border-b border-zinc-200 flex flex-col md:flex-row md:items-end justify-between gap-6">
+    <main className="max-w-[1320px] mx-auto px-5 sm:px-8 pt-10 pb-16">
+      {/* Editorial Header */}
+      <div className="pb-8 border-b border-[#E5E0D8] flex flex-col md:flex-row md:items-end justify-between gap-6">
         <div>
-          <p className="text-xs tracking-widest uppercase text-zinc-500">
+          <p className="text-xs tracking-[0.18em] uppercase text-[#6E6961]">
             NOVA Catalogue
           </p>
-          <h1 className="mt-1.5 font-display text-4xl sm:text-5xl font-medium text-[#111111]">
+          <h1 className="mt-2 font-display text-4xl sm:text-5xl font-medium text-[#141311]">
             {category === 'all'
               ? 'All Silhouettes'
               : categories.find((c) => c.slug === category)?.name || 'Catalogue'}
           </h1>
         </div>
 
-        {/* Search Input */}
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        {/* Soft Search Input */}
+        <div className="relative w-full md:w-84">
+          <Search className="w-4 h-4 text-[#8C857B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
           <label htmlFor="catalogue-search" className="sr-only">
             Search catalogue
           </label>
@@ -147,7 +153,7 @@ export function ShopPage() {
               setPage(1);
             }}
             placeholder="Search coats, merino, boots..."
-            className="w-full pl-10 pr-9 py-2.5 border border-zinc-300 text-sm bg-white focus:border-[#111111] focus:outline-none"
+            className="w-full pl-11 pr-10 py-2.5 rounded-full border border-[#DED8CE] text-sm bg-white text-[#141311] placeholder:text-[#9A948B] focus:border-[#141311] focus:outline-none transition-colors"
           />
           {query && (
             <button
@@ -157,7 +163,7 @@ export function ShopPage() {
                 setPage(1);
               }}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-[#111111]"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-[#6E6961] hover:text-[#141311] hover:bg-[#EFECE6] transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -165,19 +171,23 @@ export function ShopPage() {
         </div>
       </div>
 
-      {/* Category & Filter Bar */}
-      <div className="py-5 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Category filter">
+      {/* Segmented Category Bar & Filter Controls */}
+      <div className="py-5 border-b border-[#E5E0D8] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[#EFECE6] self-start"
+          role="group"
+          aria-label="Category filter"
+        >
           <button
             type="button"
             onClick={() => {
               setCategory('all');
               setPage(1);
             }}
-            className={`px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
               category === 'all'
-                ? 'bg-[#111111] text-white'
-                : 'bg-[#F4F4F5] text-zinc-700 hover:text-[#111111]'
+                ? 'bg-[#141311] text-[#FAF9F7] shadow-xs'
+                : 'text-[#5C574F] hover:text-[#141311]'
             }`}
           >
             All Categories
@@ -190,10 +200,10 @@ export function ShopPage() {
                 setCategory(cat.slug);
                 setPage(1);
               }}
-              className={`px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 category === cat.slug
-                  ? 'bg-[#111111] text-white'
-                  : 'bg-[#F4F4F5] text-zinc-700 hover:text-[#111111]'
+                  ? 'bg-[#141311] text-[#FAF9F7] shadow-xs'
+                  : 'text-[#5C574F] hover:text-[#141311]'
               }`}
             >
               {cat.name}
@@ -201,17 +211,17 @@ export function ShopPage() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
               setOnlyNew((prev) => !prev);
               setPage(1);
             }}
-            className={`px-3 py-2 text-xs border whitespace-nowrap ${
+            className={`px-4 py-2 rounded-full text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
               onlyNew
-                ? 'border-[#111111] bg-[#111111] text-white'
-                : 'border-zinc-300 text-zinc-700 hover:border-[#111111]'
+                ? 'border-[#141311] bg-[#141311] text-[#FAF9F7]'
+                : 'border-[#DED8CE] bg-white text-[#4F4A43] hover:border-[#141311]'
             }`}
           >
             New Arrivals
@@ -222,10 +232,10 @@ export function ShopPage() {
               setOnlySale((prev) => !prev);
               setPage(1);
             }}
-            className={`px-3 py-2 text-xs border whitespace-nowrap ${
+            className={`px-4 py-2 rounded-full text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
               onlySale
-                ? 'border-[#111111] bg-[#111111] text-white'
-                : 'border-zinc-300 text-zinc-700 hover:border-[#111111]'
+                ? 'border-[#141311] bg-[#141311] text-[#FAF9F7]'
+                : 'border-[#DED8CE] bg-white text-[#4F4A43] hover:border-[#141311]'
             }`}
           >
             On Sale
@@ -296,7 +306,7 @@ export function ShopPage() {
       </div>
 
       {/* Result Count */}
-      <div className="py-4 flex items-center justify-between text-xs text-zinc-500">
+      <div className="py-5 flex items-center justify-between text-xs text-[#6E6961]">
         <span className="tabular-nums">
           {pagination.totalItems} piece{pagination.totalItems === 1 ? '' : 's'} shown
         </span>
@@ -304,7 +314,7 @@ export function ShopPage() {
           <button
             type="button"
             onClick={resetFilters}
-            className="text-[#111111] underline underline-offset-4"
+            className="text-[#141311] font-medium hover:opacity-75 underline underline-offset-4 cursor-pointer"
           >
             Clear all filters
           </button>
@@ -313,33 +323,20 @@ export function ShopPage() {
 
       {/* Grid */}
       {loading ? (
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-12">
-          {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="animate-pulse">
-              <div className="aspect-[3/4] bg-zinc-100" />
-              <div className="mt-4 h-3 w-20 bg-zinc-100" />
-              <div className="mt-2 h-4 w-44 bg-zinc-100" />
-            </div>
-          ))}
+        <div className="mt-2">
+          <ProductGridSkeleton count={6} />
         </div>
       ) : products.length === 0 ? (
-        <div className="my-16 py-16 border border-zinc-200 bg-[#F7F7F7] text-center px-6">
-          <h2 className="font-display text-3xl text-[#111111]">
-            No pieces match your current selection
-          </h2>
-          <p className="mt-2 text-sm text-zinc-500">
-            Adjust your search terms or reset filters to explore the full collection.
-          </p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="mt-6 px-6 py-2.5 bg-[#111111] text-white text-sm font-medium hover:bg-zinc-800"
-          >
-            Reset Filters
-          </button>
+        <div className="my-12">
+          <EmptyState
+            title="No pieces match your current selection"
+            description="Adjust your search terms or reset filters to explore the full NOVA collection."
+            actionLabel="Reset Filters"
+            onAction={resetFilters}
+          />
         </div>
       ) : (
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-12">
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-12">
           {products.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
@@ -349,28 +346,42 @@ export function ShopPage() {
       {/* Pagination */}
       {pagination.totalPages > 1 && (
         <nav
-          className="mt-14 pt-8 border-t border-zinc-200 flex items-center justify-between"
+          className="mt-16 pt-8 border-t border-[#E5E0D8] flex flex-wrap items-center justify-between gap-4"
           aria-label="Catalogue pagination"
         >
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="px-4 py-2 border border-zinc-300 text-xs font-medium disabled:opacity-40 hover:border-[#111111]"
           >
             Previous
-          </button>
-          <span className="text-xs text-zinc-600 tabular-nums">
-            Page {pagination.page} of {pagination.totalPages}
-          </span>
-          <button
-            type="button"
+          </Button>
+          <div className="flex items-center gap-1.5">
+            {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map((pNum) => (
+              <button
+                key={pNum}
+                type="button"
+                aria-current={pNum === pagination.page ? 'page' : undefined}
+                onClick={() => setPage(pNum)}
+                className={`w-9 h-9 rounded-full text-xs font-medium tabular-nums border transition-colors cursor-pointer ${
+                  pNum === pagination.page
+                    ? 'border-[#141311] bg-[#141311] text-[#FAF9F7]'
+                    : 'border-[#DED8CE] bg-white text-[#5C574F] hover:border-[#141311]'
+                }`}
+              >
+                {pNum}
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={page >= pagination.totalPages}
             onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-            className="px-4 py-2 border border-zinc-300 text-xs font-medium disabled:opacity-40 hover:border-[#111111]"
           >
             Next
-          </button>
+          </Button>
         </nav>
       )}
     </main>

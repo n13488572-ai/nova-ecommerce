@@ -1,22 +1,21 @@
 import base64
 import binascii
 import hashlib
+import hmac
 import json
 import re
 import secrets
-import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import urlparse
 from flask import current_app, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 from .extensions import db
-from .models import AdminActivityLog, SessionToken, User
+from .models import AdminActivityLog, AuthRateLimit, SessionToken, User
 
 SESSION_COOKIE_NAME = "nova_session"
 GUEST_CART_COOKIE_NAME = "nova_guest_cart"
 
-_login_failures: dict[str, list[float]] = {}
 LOGIN_WINDOW_SECONDS = 300
 LOGIN_MAX_ATTEMPTS = 5
 
@@ -29,33 +28,113 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return check_password_hash(stored_hash, password)
 
 
+def constant_time_equals(a: str, b: str) -> bool:
+    digest_a = hashlib.sha256(a.encode("utf-8")).digest()
+    digest_b = hashlib.sha256(b.encode("utf-8")).digest()
+    return hmac.compare_digest(digest_a, digest_b)
+
+
 def generate_opaque_token() -> str:
     return secrets.token_hex(32)
+
+
+def generate_url_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def check_login_rate_limit(key: str) -> tuple[bool, int]:
-    now = time.time()
-    recent = [ts for ts in _login_failures.get(key, []) if now - ts < LOGIN_WINDOW_SECONDS]
-    _login_failures[key] = recent
-    if len(recent) >= LOGIN_MAX_ATTEMPTS:
-        retry_after = max(1, int(LOGIN_WINDOW_SECONDS - (now - recent[0])))
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def check_rate_limit(
+    bucket_key: str,
+    max_attempts: int = LOGIN_MAX_ATTEMPTS,
+    window_seconds: int = LOGIN_WINDOW_SECONDS,
+) -> tuple[bool, int]:
+    now = datetime.now(timezone.utc)
+    row = AuthRateLimit.query.filter_by(bucket_key=bucket_key).first()
+    if not row:
+        return True, 0
+
+    locked_until = _as_utc(row.locked_until)
+    if locked_until and locked_until > now:
+        retry_after = max(1, int((locked_until - now).total_seconds()))
         return False, retry_after
+
+    window_started = _as_utc(row.window_started_at) or now
+    if (now - window_started).total_seconds() >= window_seconds:
+        row.attempt_count = 0
+        row.window_started_at = now
+        row.locked_until = None
+        db.session.commit()
+        return True, 0
+
+    if row.attempt_count >= max_attempts:
+        locked = window_started + timedelta(seconds=window_seconds)
+        row.locked_until = locked
+        db.session.commit()
+        retry_after = max(1, int((locked - now).total_seconds()))
+        return False, retry_after
+
     return True, 0
 
 
+def record_rate_limit_hit(
+    bucket_key: str,
+    max_attempts: int = LOGIN_MAX_ATTEMPTS,
+    window_seconds: int = LOGIN_WINDOW_SECONDS,
+) -> None:
+    now = datetime.now(timezone.utc)
+    row = AuthRateLimit.query.filter_by(bucket_key=bucket_key).first()
+    if not row:
+        count = 1
+        locked = now + timedelta(seconds=window_seconds) if count >= max_attempts else None
+        db.session.add(
+            AuthRateLimit(
+                bucket_key=bucket_key,
+                attempt_count=count,
+                window_started_at=now,
+                locked_until=locked,
+            )
+        )
+        db.session.commit()
+        return
+
+    window_started = _as_utc(row.window_started_at) or now
+    if (now - window_started).total_seconds() >= window_seconds:
+        row.attempt_count = 1
+        row.window_started_at = now
+        row.locked_until = now + timedelta(seconds=window_seconds) if 1 >= max_attempts else None
+    else:
+        row.attempt_count += 1
+        if row.attempt_count >= max_attempts:
+            row.locked_until = now + timedelta(seconds=window_seconds)
+    db.session.commit()
+
+
+def clear_rate_limit(bucket_key: str) -> None:
+    AuthRateLimit.query.filter_by(bucket_key=bucket_key).delete()
+    db.session.commit()
+
+
+def check_login_rate_limit(key: str) -> tuple[bool, int]:
+    return check_rate_limit(f"login:{key}", LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS)
+
+
 def record_failed_login(key: str) -> None:
-    now = time.time()
-    recent = [ts for ts in _login_failures.get(key, []) if now - ts < LOGIN_WINDOW_SECONDS]
-    recent.append(now)
-    _login_failures[key] = recent
+    record_rate_limit_hit(f"login:{key}", LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS)
 
 
 def clear_login_failures(key: str) -> None:
-    _login_failures.pop(key, None)
+    clear_rate_limit(f"login:{key}")
 
 
 _ALLOWED_RASTER_MIME_EXTS = {

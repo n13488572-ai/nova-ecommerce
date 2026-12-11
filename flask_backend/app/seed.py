@@ -35,6 +35,8 @@ def ensure_env_admin() -> None:
         existing.password_hash = hashed
         existing.role = "admin"
         existing.is_active = 1
+        existing.email_verified = 1
+        existing.email_verified_at = existing.email_verified_at or datetime.now(timezone.utc)
     else:
         db.session.add(
             User(
@@ -44,6 +46,8 @@ def ensure_env_admin() -> None:
                 phone="",
                 role="admin",
                 is_active=1,
+                email_verified=1,
+                email_verified_at=datetime.now(timezone.utc),
                 is_sample_data=0,
             )
         )
@@ -273,6 +277,8 @@ def seed_flask_database() -> None:
         full_name="Claire Dubois",
         phone="+1 (212) 555-0148",
         role="customer",
+        email_verified=1,
+        email_verified_at=datetime.now(timezone.utc),
         is_sample_data=1,
     )
     db.session.add(claire)
